@@ -44,6 +44,8 @@ const DEFAULT_SETTINGS = {
   reader_enabled: false, reader_caption: readerConfig.caption || "", reader_sources: readerConfig.sources,
   reader_destinations: readerConfig.destinations.map((chat) => ({ chat, min_price: /deltfetch/i.test(chat) ? 4500 : 0 })),
   reader_post_bot: "account", reader_photo: false, reader_try_short: false, reader_use_sankmo: true, reader_mark_sold_out: true, converter_disabled: [],
+  api_converter_order: ["extrape", "sankmo"] as string[],
+  api_converter_disabled: [] as string[],
 };
 
 async function check(res: any) {
@@ -866,6 +868,18 @@ export async function writeSettings(body: any) {
     if (!Array.isArray(list) || list.some((k) => !engine.DEFAULT_CONVERTER_ORDER.includes(k))) throw new HttpError(400, "Unknown converter");
     if (new Set(list).size >= engine.DEFAULT_CONVERTER_ORDER.length) throw new HttpError(400, "Keep at least one converter switched on");
     upd.converter_disabled = [...new Set(list)];
+  }
+  if ("api_converter_order" in upd) {
+    const API_CONVERTERS = ["extrape", "sankmo", "earnkaro"];
+    const list = upd.api_converter_order;
+    if (!Array.isArray(list) || list.some((k) => !API_CONVERTERS.includes(k)) || new Set(list).size !== list.length) throw new HttpError(400, "api_converter_order must be a unique list of: extrape, sankmo, earnkaro");
+    upd.api_converter_order = list;
+  }
+  if ("api_converter_disabled" in upd) {
+    const API_CONVERTERS = ["extrape", "sankmo", "earnkaro"];
+    const list = upd.api_converter_disabled;
+    if (!Array.isArray(list) || list.some((k) => !API_CONVERTERS.includes(k))) throw new HttpError(400, "Unknown converter in api_converter_disabled");
+    upd.api_converter_disabled = [...new Set(list)];
   }
   await updateSettings(upd);
   if (Object.keys(upd).some((k) => k.startsWith("reader_"))) void import("./private-reader.server").then((r) => r.restartReader()).catch(() => {});

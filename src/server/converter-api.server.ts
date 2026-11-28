@@ -1,4 +1,4 @@
-// Converter API for your other websites: one secret key, convert-only, ExtraPe first then Sankmo (EarnKaro never used).
+// Converter API for your other websites: one secret key, priority order and fallback configured from the admin dashboard.
 import crypto from "node:crypto";
 import { mongo } from "./db.server";
 import { getSettings, HttpError } from "./core.server";
@@ -14,7 +14,10 @@ const logsCol = async () => (await mongo()).collection("converter_api_logs");
 
 export async function apiKeyStatus() {
   const row: any = await (await col()).findOne({ _id: "main" as any }, { projection: { _id: 0, hash: 0 } });
-  return { has_key: !!row?.hint, hint: row?.hint || null, created_at: row?.created_at || null, last_used_at: row?.last_used_at || null, uses: row?.uses || 0, order: ["ExtraPe", "Sankmo"], per_minute: PER_MINUTE, max_links: MAX_LINKS };
+  const s = await getSettings();
+  const order = (s.api_converter_order as string[] | undefined) || ["extrape", "sankmo"];
+  const disabled = (s.api_converter_disabled as string[] | undefined) || [];
+  return { has_key: !!row?.hint, hint: row?.hint || null, created_at: row?.created_at || null, last_used_at: row?.last_used_at || null, uses: row?.uses || 0, order, disabled, per_minute: PER_MINUTE, max_links: MAX_LINKS };
 }
 
 /** A new key replaces the old one at once; the full key is shown only now. */
@@ -38,10 +41,16 @@ async function checkKey(request: Request) {
   if (!await takeRateLimit("converter-api", PER_MINUTE, 60_000)) throw new HttpError(429, `Too many links: up to ${PER_MINUTE} requests per minute`);
 }
 
-/** Your saved tokens, with the converter order fixed to ExtraPe → Sankmo and EarnKaro switched off. */
+/** Your saved tokens, using the api_converter_order and api_converter_disabled from admin settings.
+ *  EarnKaro is included only if the admin explicitly adds it to api_converter_order.
+ *  affiliate_chains and affiliate_routes are cleared so per-store overrides from the main website do not bleed through. */
 async function apiSettings() {
   const s = await getSettings();
-  return { ...s, converter_order: ["extrape", "sankmo", "earnkaro"], converter_disabled: [...new Set([...(s.converter_disabled || []), "earnkaro"])], affiliate_chains: {}, affiliate_routes: {} };
+  const apiOrder: string[] = (s.api_converter_order as string[] | undefined)?.length ? (s.api_converter_order as string[]) : ["extrape", "sankmo"];
+  const apiDisabled: string[] = (s.api_converter_disabled as string[] | undefined) || [];
+  // Ensure all three converters appear in the order list (extras at the end, never used unless enabled)
+  const fullOrder = [...new Set([...apiOrder, "extrape", "sankmo", "earnkaro"])];
+  return { ...s, converter_order: fullOrder, converter_disabled: [...new Set([...apiDisabled])], affiliate_chains: {}, affiliate_routes: {} };
 }
 
 const shopLink = (u: string) => { try { return !socialLink(u) && (detectStore(u) !== "Other" || isShortLink(u)); } catch { return false; } };

@@ -6,6 +6,7 @@ import { formatKolkata } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Panel, ghostBtn, fieldCls } from "./Panel";
+import { ApiConverterOrderPanel } from "./ApiConverterOrderPanel";
 
 type LogRow = {
   id: string;
@@ -29,6 +30,8 @@ type ApiLogsResponse = {
     hint: string | null;
     uses: number;
     last_used_at: string | null;
+    order: string[];
+    disabled: string[];
   };
   summary: {
     total: number;
@@ -55,6 +58,12 @@ const STATUS_LABEL: Record<string, string> = {
   own: "Already yours",
   failed: "Failed",
   unsupported: "Unsupported",
+};
+
+const SERVICE_CLS: Record<string, string> = {
+  ExtraPe: "bg-emerald-100 text-emerald-800",
+  Sankmo: "bg-violet-100 text-violet-800",
+  EarnKaro: "bg-blue-100 text-blue-800",
 };
 
 const FILTERS = [
@@ -90,6 +99,39 @@ const LinkRow = ({ label, url, onCopy }: { label: string; url?: string | null | 
   </div>
 );
 
+const ServiceBreakdown = ({ by_service, total_converted }: { by_service: Record<string, number>; total_converted: number }) => {
+  const entries = Object.entries(by_service).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return null;
+  return (
+    <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Converter breakdown (last {entries.reduce((s, [, n]) => s + n, 0)} converted)</p>
+      <div className="flex flex-wrap gap-4">
+        {entries.map(([service, count]) => {
+          const pct = total_converted > 0 ? Math.round((count / total_converted) * 100) : 0;
+          return (
+            <div key={service} data-testid={`service-breakdown-${service.toLowerCase()}`} className="flex flex-col items-center gap-1">
+              <div
+                className={`flex h-16 w-16 items-center justify-center rounded-full text-xl font-black ${SERVICE_CLS[service] || "bg-slate-100 text-slate-700"}`}
+              >
+                {count}
+              </div>
+              <span className="text-xs font-semibold text-slate-700">{service}</span>
+              <span className="text-[10px] text-slate-500">{pct}%</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-100">
+        {entries.map(([service, count]) => {
+          const pct = total_converted > 0 ? (count / total_converted) * 100 : 0;
+          const bg = service === "ExtraPe" ? "bg-emerald-500" : service === "Sankmo" ? "bg-violet-500" : "bg-blue-400";
+          return <div key={service} title={`${service}: ${count}`} className={`${bg} transition-all`} style={{ width: `${pct}%` }} />;
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const ApiConverterDashboardTab = () => {
   const [data, setData] = useState<ApiLogsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,9 +150,7 @@ export const ApiConverterDashboardTab = () => {
     }
   };
 
-  useEffect(() => {
-    void load();
-  }, []);
+  useEffect(() => { void load(); }, []);
 
   const clear = async () => {
     if (!window.confirm("Clear all external API conversion logs? The total usage counter on your key will stay.")) return;
@@ -142,168 +182,192 @@ export const ApiConverterDashboardTab = () => {
   const summary = data?.summary;
   const st = data?.status;
   const successRate = summary && summary.total > 0 ? Math.round((summary.converted / summary.total) * 100) : 0;
-  const services = Object.entries(summary?.by_service || {}).sort((a, b) => b[1] - a[1]);
   const stores = Object.entries(summary?.by_store || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
   return (
-    <Panel
-      testid="api-converter-dashboard-panel"
-      title="External Website Converter Dashboard"
-      desc="Live log of every link sent from your other websites via POST /api/public/v1/convert: what came in, how it was cleaned, and the affiliate link returned."
-      action={
-        <div className="flex items-center gap-2">
-          <Button data-testid="api-dashboard-refresh" className={ghostBtn} onClick={load} disabled={loading}>
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
-          {logs.length > 0 && (
-            <Button data-testid="api-dashboard-clear" className={ghostBtn} onClick={clear}>
-              <Trash2 className="mr-1.5 h-4 w-4" /> Clear logs
+    <div className="space-y-6">
+      {/* Converter priority order */}
+      <ApiConverterOrderPanel onOrderChange={() => void load()} />
+
+      {/* Stats + logs */}
+      <Panel
+        testid="api-converter-dashboard-panel"
+        title="External Website Converter Logs"
+        desc="Every link sent from your other websites via POST /api/public/v1/convert: what came in, how it was cleaned, and the affiliate link returned."
+        action={
+          <div className="flex items-center gap-2">
+            <Button data-testid="api-dashboard-refresh" className={ghostBtn} onClick={load} disabled={loading}>
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </Button>
+            {logs.length > 0 && (
+              <Button data-testid="api-dashboard-clear" className={ghostBtn} onClick={clear}>
+                <Trash2 className="mr-1.5 h-4 w-4" /> Clear logs
+              </Button>
+            )}
+          </div>
+        }
+      >
+        {/* Summary cards */}
+        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
+            <p className="font-mono text-[11px] uppercase text-slate-500">All-time converted</p>
+            <p data-testid="api-stat-uses" className="mt-1 text-2xl font-black text-slate-900">
+              {st?.uses ?? 0}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {st?.has_key ? `Key ${st.hint}` : "API key is off"}
+              {st?.last_used_at ? ` · last ${formatKolkata(st.last_used_at)}` : ""}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
+            <p className="font-mono text-[11px] uppercase text-slate-500">Recent success rate</p>
+            <p data-testid="api-stat-rate" className="mt-1 text-2xl font-black text-emerald-700">
+              {successRate}%
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {summary?.converted ?? 0} converted of {summary?.total ?? 0} logged
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
+            <p className="font-mono text-[11px] uppercase text-slate-500">ExtraPe</p>
+            <p data-testid="api-stat-extrape" className="mt-1 text-2xl font-black text-emerald-700">
+              {summary?.by_service?.["ExtraPe"] ?? 0}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">links via ExtraPe (fastest)</p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
+            <p className="font-mono text-[11px] uppercase text-slate-500">Sankmo</p>
+            <p data-testid="api-stat-sankmo" className="mt-1 text-2xl font-black text-violet-700">
+              {summary?.by_service?.["Sankmo"] ?? 0}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              links via Sankmo (Telegram fallback)
+              {(summary?.by_service?.["Sankmo"] ?? 0) > 0 && " — check timing in logs"}
+            </p>
+          </div>
+        </div>
+
+        {/* Converter breakdown circles + bar */}
+        {summary && summary.converted > 0 && (
+          <ServiceBreakdown by_service={summary.by_service} total_converted={summary.converted} />
+        )}
+
+        {/* Top stores */}
+        {stores.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="mr-1 font-semibold text-slate-600">Top stores:</span>
+            {stores.map(([store, count]) => (
+              <span key={store} className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-medium text-slate-700">
+                {store} ({count})
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Skipped / Failed card */}
+        {summary && (summary.own + summary.failed + summary.unsupported) > 0 && (
+          <div className="mb-4 rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5 text-xs text-slate-600">
+            <span className="font-semibold">Not converted:</span>{" "}
+            {summary.own > 0 && <span>{summary.own} already yours · </span>}
+            {summary.failed > 0 && <span className="text-rose-600">{summary.failed} failed · </span>}
+            {summary.unsupported > 0 && <span>{summary.unsupported} unsupported</span>}
+            {summary.cached > 0 && <span className="ml-2 text-emerald-600">({summary.cached} served from cache)</span>}
+          </div>
+        )}
+
+        {/* Filters + search */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {FILTERS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                data-testid={`api-filter-${key}`}
+                onClick={() => setFilter(key)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  filter === key
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Input
+              data-testid="api-dashboard-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by URL, store, or site…"
+              className={`${fieldCls} pl-8 text-xs`}
+            />
+          </div>
+        </div>
+
+        {/* Log rows */}
+        <div className="space-y-2">
+          {filtered.map((row) => (
+            <div
+              key={row.id}
+              data-testid={`api-log-${row.id}`}
+              className="space-y-1.5 rounded-xl border border-slate-200 bg-[#F5F2EA] p-3 text-sm"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_CLS[row.status] || ""}`}>
+                  {STATUS_LABEL[row.status] || row.status}
+                </span>
+                <span className="font-semibold">@{row.store || "Unknown"}</span>
+                {row.service && row.status === "converted" && (
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SERVICE_CLS[row.service] || "bg-slate-100 text-slate-700"}`}>
+                    via {row.service}
+                  </span>
+                )}
+                {row.cached && (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    cached
+                  </span>
+                )}
+                {row.mode && (
+                  <span className="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] text-sky-800">
+                    {row.mode}
+                  </span>
+                )}
+                {row.caller && (
+                  <span className="max-w-xs truncate rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-600" title={row.caller}>
+                    {row.caller}
+                  </span>
+                )}
+                <span className="font-mono text-[11px] text-slate-500">
+                  {formatKolkata(row.created_at)}
+                  {row.ms != null ? ` · ${row.ms}ms` : ""}
+                </span>
+              </div>
+
+              <LinkRow label="Input" url={row.original} />
+              <LinkRow label="Clean" url={row.cleaned} />
+              <LinkRow label="Your link" url={row.converted} onCopy={row.converted ? copy : undefined} />
+
+              {row.status === "own" && (
+                <p className="text-xs text-amber-800">Already your affiliate link — not converted again.</p>
+              )}
+              {row.error && row.status !== "own" && <p className="text-xs text-rose-600">{row.error}</p>}
+            </div>
+          ))}
+
+          {!loading && filtered.length === 0 && (
+            <p data-testid="api-dashboard-empty" className="text-sm text-slate-500">
+              {logs.length === 0
+                ? "No external API conversions logged yet. Requests to POST /api/public/v1/convert will appear here."
+                : "No conversions match your current filter."}
+            </p>
           )}
         </div>
-      }
-    >
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-          <p className="font-mono text-[11px] uppercase text-slate-500">All-time converted</p>
-          <p data-testid="api-stat-uses" className="mt-1 text-2xl font-black text-slate-900">
-            {st?.uses ?? 0}
-          </p>
-          <p className="mt-1 text-xs text-slate-600">
-            {st?.has_key ? `Key ${st.hint}` : "API key is off"}
-            {st?.last_used_at ? ` · last ${formatKolkata(st.last_used_at)}` : ""}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-          <p className="font-mono text-[11px] uppercase text-slate-500">Recent success rate</p>
-          <p data-testid="api-stat-rate" className="mt-1 text-2xl font-black text-emerald-700">
-            {successRate}%
-          </p>
-          <p className="mt-1 text-xs text-slate-600">
-            {summary?.converted ?? 0} converted of {summary?.total ?? 0} logged
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-          <p className="font-mono text-[11px] uppercase text-slate-500">Skipped / Failed</p>
-          <p data-testid="api-stat-skipped" className="mt-1 text-2xl font-black text-slate-900">
-            {(summary?.own ?? 0) + (summary?.failed ?? 0) + (summary?.unsupported ?? 0)}
-          </p>
-          <p className="mt-1 text-xs text-slate-600">
-            {summary?.own ?? 0} already yours · {summary?.failed ?? 0} failed · {summary?.unsupported ?? 0} unsupported
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-          <p className="font-mono text-[11px] uppercase text-slate-500">Cache hits</p>
-          <p data-testid="api-stat-cached" className="mt-1 text-2xl font-black text-violet-700">
-            {summary?.cached ?? 0}
-          </p>
-          <p className="mt-1 text-xs text-slate-600">
-            {services.length ? services.map(([name, n]) => `${name}: ${n}`).join(" · ") : "No conversions yet"}
-          </p>
-        </div>
-      </div>
-
-      {stores.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="mr-1 font-semibold text-slate-600">Top stores:</span>
-          {stores.map(([store, count]) => (
-            <span key={store} className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-medium text-slate-700">
-              {store} ({count})
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              data-testid={`api-filter-${key}`}
-              onClick={() => setFilter(key)}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                filter === key
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <Input
-            data-testid="api-dashboard-search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by URL, store, or site…"
-            className={`${fieldCls} pl-8 text-xs`}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        {filtered.map((row) => (
-          <div
-            key={row.id}
-            data-testid={`api-log-${row.id}`}
-            className="space-y-1.5 rounded-xl border border-slate-200 bg-[#F5F2EA] p-3 text-sm"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_CLS[row.status] || ""}`}>
-                {STATUS_LABEL[row.status] || row.status}
-              </span>
-              <span className="font-semibold">@{row.store || "Unknown"}</span>
-              {row.service && row.status === "converted" && (
-                <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800">
-                  via {row.service}
-                </span>
-              )}
-              {row.cached && (
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  cached
-                </span>
-              )}
-              {row.mode && (
-                <span className="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] text-sky-800">
-                  {row.mode}
-                </span>
-              )}
-              {row.caller && (
-                <span className="max-w-xs truncate rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-600" title={row.caller}>
-                  {row.caller}
-                </span>
-              )}
-              <span className="font-mono text-[11px] text-slate-500">
-                {formatKolkata(row.created_at)}
-                {row.ms != null ? ` · ${row.ms}ms` : ""}
-              </span>
-            </div>
-
-            <LinkRow label="Input" url={row.original} />
-            <LinkRow label="Clean" url={row.cleaned} />
-            <LinkRow label="Your link" url={row.converted} onCopy={row.converted ? copy : undefined} />
-
-            {row.status === "own" && (
-              <p className="text-xs text-amber-800">Already your affiliate link — not converted again.</p>
-            )}
-            {row.error && row.status !== "own" && <p className="text-xs text-rose-600">{row.error}</p>}
-          </div>
-        ))}
-
-        {!loading && filtered.length === 0 && (
-          <p data-testid="api-dashboard-empty" className="text-sm text-slate-500">
-            {logs.length === 0
-              ? "No external API conversions logged yet. Requests to POST /api/public/v1/convert will appear here."
-              : "No conversions match your current filter."}
-          </p>
-        )}
-      </div>
-    </Panel>
+      </Panel>
+    </div>
   );
 };
