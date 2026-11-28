@@ -15,7 +15,7 @@ const logsCol = async () => (await mongo()).collection("converter_api_logs");
 export async function apiKeyStatus() {
   const row: any = await (await col()).findOne({ _id: "main" as any }, { projection: { _id: 0, hash: 0 } });
   const s = await getSettings();
-  const order = (s.api_converter_order as string[] | undefined) || ["extrape", "sankmo"];
+  const order = (s.api_converter_order as string[] | undefined) || ["extrape", "sankmo", "earnkaro"];
   const disabled = (s.api_converter_disabled as string[] | undefined) || [];
   const primary = order.find((k) => !disabled.includes(k)) || "extrape";
   return { has_key: !!row?.hint, hint: row?.hint || null, created_at: row?.created_at || null, last_used_at: row?.last_used_at || null, uses: row?.uses || 0, order, disabled, primary, per_minute: PER_MINUTE, max_links: MAX_LINKS };
@@ -47,7 +47,7 @@ async function checkKey(request: Request) {
  *  affiliate_chains and affiliate_routes are cleared so per-store overrides from the main website do not bleed through. */
 async function apiSettings() {
   const s = await getSettings();
-  const apiOrder: string[] = (s.api_converter_order as string[] | undefined)?.length ? (s.api_converter_order as string[]) : ["extrape", "sankmo"];
+  const apiOrder: string[] = (s.api_converter_order as string[] | undefined)?.length ? (s.api_converter_order as string[]) : ["extrape", "sankmo", "earnkaro"];
   const apiDisabled: string[] = (s.api_converter_disabled as string[] | undefined) || [];
   // Ensure all three converters appear in the order list (extras at the end, never used unless enabled)
   const fullOrder = [...new Set([...apiOrder, "extrape", "sankmo", "earnkaro"])];
@@ -56,8 +56,8 @@ async function apiSettings() {
 
 /** Hedge delay in ms: how long to wait before starting the backup converter.
  *  Sankmo via Telegram takes 5–8 s, so when it is primary give it a full 7 s head-start
- *  before ExtraPe kicks in as fallback. When ExtraPe is primary the standard 0.9 s hedge
- *  covers Sankmo as a fast fallback. */
+ *  before the next converter kicks in as fallback. ExtraPe and EarnKaro are fast HTTP APIs
+ *  so the standard 0.9 s hedge is fine when either is primary. */
 function apiHedgeMs(settings: any): number {
   const primary: string = (settings as any)._api_primary || "extrape";
   return primary === "sankmo" ? 7000 : 900;

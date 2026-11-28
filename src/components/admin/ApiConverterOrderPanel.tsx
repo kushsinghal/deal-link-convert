@@ -13,14 +13,14 @@ const ALL_CONVERTERS = ["extrape", "sankmo", "earnkaro"];
 type Props = { onOrderChange?: (order: string[], disabled: string[]) => void };
 
 export const ApiConverterOrderPanel = ({ onOrderChange }: Props) => {
-  const [order, setOrder] = useState<string[]>(["extrape", "sankmo"]);
+  const [order, setOrder] = useState<string[]>(["extrape", "sankmo", "earnkaro"]);
   const [disabled, setDisabled] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
     try {
       const { data } = await api.get("/settings");
-      const o: string[] = data.api_converter_order?.length ? data.api_converter_order : ["extrape", "sankmo"];
+      const o: string[] = data.api_converter_order?.length ? data.api_converter_order : ["extrape", "sankmo", "earnkaro"];
       const d: string[] = data.api_converter_disabled || [];
       setOrder(o);
       setDisabled(d);
@@ -157,8 +157,8 @@ export const ApiConverterOrderPanel = ({ onOrderChange }: Props) => {
       )}
 
       <p className="mt-3 text-xs text-slate-500">
-        Default: ExtraPe first (fastest), Sankmo as fallback (8 s timeout via Telegram).
-        EarnKaro is not included by default — add it if you need it.
+        Default: ExtraPe first (fastest), Sankmo as fallback (8 s timeout via Telegram), EarnKaro last.
+        Drag the arrows to change priority. Sankmo goes via Telegram and can be slow — put it after ExtraPe unless you need it first.
       </p>
     </Panel>
   );

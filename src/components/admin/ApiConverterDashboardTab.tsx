@@ -197,6 +197,14 @@ export const ApiConverterDashboardTab = () => {
   const primaryCount = summary?.by_service?.[primaryLabel] ?? 0;
   const fallbackCount = summary?.by_service?.[fallbackLabel] ?? 0;
 
+  // All 3 service cards with their priority position from current order
+  const activeOrder: string[] = st?.order ?? ["extrape", "sankmo", "earnkaro"];
+  const activeDisabled: string[] = st?.disabled ?? [];
+  const SVC_KEY: Record<string, string> = { ExtraPe: "extrape", Sankmo: "sankmo", EarnKaro: "earnkaro" };
+  const SVC_COLOR: Record<string, string> = { ExtraPe: "text-emerald-700", Sankmo: "text-violet-700", EarnKaro: "text-blue-700" };
+  const priorityPos = (label: string) => { const idx = activeOrder.indexOf(SVC_KEY[label] ?? ""); return idx === -1 ? null : idx + 1; };
+  const isDisabled = (label: string) => activeDisabled.includes(SVC_KEY[label] ?? "");
+
   // If primary is Sankmo but ExtraPe is winning most conversions → show mismatch warning
   const mismatch = isPrimarySankmo && fallbackCount > 0 && fallbackCount > primaryCount;
 
@@ -224,7 +232,7 @@ export const ApiConverterDashboardTab = () => {
         }
       >
         {/* Summary cards */}
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
             <p className="font-mono text-[11px] uppercase text-slate-500">All-time converted</p>
             <p data-testid="api-stat-uses" className="mt-1 text-2xl font-black text-slate-900">
@@ -246,27 +254,33 @@ export const ApiConverterDashboardTab = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-            <p className="font-mono text-[11px] uppercase text-slate-500">{primaryLabel} <span className="normal-case font-semibold text-emerald-700">(priority 1)</span></p>
-            <p data-testid="api-stat-extrape" className="mt-1 text-2xl font-black text-emerald-700">
-              {primaryCount}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {isPrimarySankmo ? "links via Sankmo (Telegram — slow)" : "links via ExtraPe (fastest)"}
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-            <p className="font-mono text-[11px] uppercase text-slate-500">{fallbackLabel} <span className="normal-case font-semibold text-slate-500">(fallback)</span></p>
-            <p data-testid="api-stat-sankmo" className={`mt-1 text-2xl font-black ${mismatch ? "text-amber-600" : "text-violet-700"}`}>
-              {fallbackCount}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">
-              {isPrimarySankmo
-                ? `links via ExtraPe fallback${mismatch ? " — winning over Sankmo!" : ""}`
-                : `links via Sankmo fallback (Telegram)${fallbackCount > 0 ? " — check timing in logs" : ""}`}
-            </p>
-          </div>
+          {/* One card per converter — shows priority position + count */}
+          {["ExtraPe", "Sankmo", "EarnKaro"].map((label) => {
+            const pos = priorityPos(label);
+            const off = isDisabled(label);
+            const count = summary?.by_service?.[label] ?? 0;
+            const colorCls = off ? "text-slate-400" : SVC_COLOR[label] ?? "text-slate-700";
+            const isSlow = label === "Sankmo";
+            return (
+              <div key={label} className={`rounded-xl border p-3.5 ${off ? "border-slate-200 bg-slate-50 opacity-60" : "border-slate-200 bg-[#F5F2EA]"}`}>
+                <p className="font-mono text-[11px] uppercase text-slate-500">
+                  {label}{" "}
+                  {pos !== null && !off && (
+                    <span className={`normal-case font-semibold ${pos === 1 ? "text-emerald-700" : "text-slate-400"}`}>
+                      (#{pos}{pos === 1 ? " — primary" : ""})
+                    </span>
+                  )}
+                  {off && <span className="normal-case font-semibold text-slate-400">(off)</span>}
+                </p>
+                <p data-testid={`api-stat-${label.toLowerCase()}`} className={`mt-1 text-2xl font-black ${mismatch && label === "ExtraPe" && isPrimarySankmo ? "text-amber-600" : colorCls}`}>
+                  {count}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {isSlow ? "via Telegram — up to 8 s" : "fast HTTP API"}
+                </p>
+              </div>
+            );
+          })}
         </div>
 
         {/* Mismatch warning: Sankmo is priority 1 but ExtraPe is winning most conversions */}

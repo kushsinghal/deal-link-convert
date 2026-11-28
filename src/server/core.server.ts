@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS = {
   reader_enabled: false, reader_caption: readerConfig.caption || "", reader_sources: readerConfig.sources,
   reader_destinations: readerConfig.destinations.map((chat) => ({ chat, min_price: /deltfetch/i.test(chat) ? 4500 : 0 })),
   reader_post_bot: "account", reader_photo: false, reader_try_short: false, reader_use_sankmo: true, reader_mark_sold_out: true, converter_disabled: [],
-  api_converter_order: ["extrape", "sankmo"] as string[],
+  api_converter_order: ["extrape", "sankmo", "earnkaro"] as string[],
   api_converter_disabled: [] as string[],
 };
 
