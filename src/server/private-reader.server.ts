@@ -301,7 +301,8 @@ const reuseKeyOf = (u: string) => { try { return productKey(u) + "|" + (new URL(
 
 function race(p: any, settings: any, hedgeMs: number): Promise<any> {
   const order = converterChain(settings).filter((k) => !(p.store === "Amazon" && k === "sankmo"));
-  const base = { ...settings, convert_timeout_ms: WAIT_MS, sankmo_timeout_ms: 8000 };
+  // ExtraPe: fast HTTP (3 s cap). EarnKaro: slower HTTP (15 s cap). Sankmo: Telegram bot (8 s cap).
+  const base = { ...settings, convert_timeout_ms: WAIT_MS, sankmo_timeout_ms: 8000, earnkaro_timeout_ms: 15000 };
   const firstC = new AbortController(), secondC = new AbortController();
   const primary = finishAffiliate(p, { ...base, force_service: order[0], cancel_signal: firstC.signal });
   if (order.length < 2) return primary;

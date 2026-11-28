@@ -763,11 +763,14 @@ export async function convertLink(url: string, settings: any, used?: { service?:
 async function convertWithEarnKaro(url: string, settings: any) {
   const token = (settings.earnkaro_token || "").trim();
   if (!token) throw new Error("Add your EarnKaro API token in Affiliate links settings");
+  // EarnKaro API can take 5–15 s; use earnkaro_timeout_ms if set, otherwise 15 s (not the short 3 s race cap).
+  const timeoutMs = Number(settings.earnkaro_timeout_ms) || Number(settings.convert_timeout_ms) || 15000;
+  const signal = settings.cancel_signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), settings.cancel_signal]) : AbortSignal.timeout(timeoutMs);
   const r = await fetch("https://ekaro-api.affiliaters.in/api/converter/public", {
     method: "POST",
     body: JSON.stringify({ deal: url, convert_option: "convert_only" }),
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    signal: convertSignal(settings),
+    signal,
   });
   const raw = await r.text();
   let data: any;

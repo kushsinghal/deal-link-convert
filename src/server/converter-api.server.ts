@@ -55,12 +55,14 @@ async function apiSettings() {
 }
 
 /** Hedge delay in ms: how long to wait before starting the backup converter.
- *  Sankmo via Telegram takes 5–8 s, so when it is primary give it a full 7 s head-start
- *  before the next converter kicks in as fallback. ExtraPe and EarnKaro are fast HTTP APIs
- *  so the standard 0.9 s hedge is fine when either is primary. */
+ *  Sankmo via Telegram takes 5–8 s → 7 s head-start.
+ *  EarnKaro HTTP API takes 3–15 s → 12 s head-start (its own timeout is 15 s).
+ *  ExtraPe is fast (< 2 s) → standard 0.9 s hedge so Sankmo/EarnKaro kick in quickly as backup. */
 function apiHedgeMs(settings: any): number {
   const primary: string = (settings as any)._api_primary || "extrape";
-  return primary === "sankmo" ? 7000 : 900;
+  if (primary === "sankmo") return 7000;
+  if (primary === "earnkaro") return 12000;
+  return 900;
 }
 
 const shopLink = (u: string) => { try { return !socialLink(u) && (detectStore(u) !== "Other" || isShortLink(u)); } catch { return false; } };
