@@ -32,6 +32,7 @@ type ApiLogsResponse = {
     last_used_at: string | null;
     order: string[];
     disabled: string[];
+    primary: string;
   };
   summary: {
     total: number;
@@ -184,6 +185,21 @@ export const ApiConverterDashboardTab = () => {
   const successRate = summary && summary.total > 0 ? Math.round((summary.converted / summary.total) * 100) : 0;
   const stores = Object.entries(summary?.by_store || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
+  // Which converter is configured as primary (from server)
+  const primary: string = st?.primary ?? (st?.order?.[0] || "extrape");
+  const isPrimarySankmo = primary === "sankmo";
+
+  // Capitalised service name for looking up by_service (engine stores "ExtraPe", "Sankmo", "EarnKaro")
+  const SVC_LABEL: Record<string, string> = { extrape: "ExtraPe", sankmo: "Sankmo", earnkaro: "EarnKaro" };
+  const primaryLabel = SVC_LABEL[primary] ?? "ExtraPe";
+  const fallbackLabel = isPrimarySankmo ? "ExtraPe" : "Sankmo";
+
+  const primaryCount = summary?.by_service?.[primaryLabel] ?? 0;
+  const fallbackCount = summary?.by_service?.[fallbackLabel] ?? 0;
+
+  // If primary is Sankmo but ExtraPe is winning most conversions → show mismatch warning
+  const mismatch = isPrimarySankmo && fallbackCount > 0 && fallbackCount > primaryCount;
+
   return (
     <div className="space-y-6">
       {/* Converter priority order */}
@@ -231,24 +247,37 @@ export const ApiConverterDashboardTab = () => {
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-            <p className="font-mono text-[11px] uppercase text-slate-500">ExtraPe</p>
+            <p className="font-mono text-[11px] uppercase text-slate-500">{primaryLabel} <span className="normal-case font-semibold text-emerald-700">(priority 1)</span></p>
             <p data-testid="api-stat-extrape" className="mt-1 text-2xl font-black text-emerald-700">
-              {summary?.by_service?.["ExtraPe"] ?? 0}
+              {primaryCount}
             </p>
-            <p className="mt-1 text-xs text-slate-600">links via ExtraPe (fastest)</p>
+            <p className="mt-1 text-xs text-slate-600">
+              {isPrimarySankmo ? "links via Sankmo (Telegram — slow)" : "links via ExtraPe (fastest)"}
+            </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3.5">
-            <p className="font-mono text-[11px] uppercase text-slate-500">Sankmo</p>
-            <p data-testid="api-stat-sankmo" className="mt-1 text-2xl font-black text-violet-700">
-              {summary?.by_service?.["Sankmo"] ?? 0}
+            <p className="font-mono text-[11px] uppercase text-slate-500">{fallbackLabel} <span className="normal-case font-semibold text-slate-500">(fallback)</span></p>
+            <p data-testid="api-stat-sankmo" className={`mt-1 text-2xl font-black ${mismatch ? "text-amber-600" : "text-violet-700"}`}>
+              {fallbackCount}
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              links via Sankmo (Telegram fallback)
-              {(summary?.by_service?.["Sankmo"] ?? 0) > 0 && " — check timing in logs"}
+              {isPrimarySankmo
+                ? `links via ExtraPe fallback${mismatch ? " — winning over Sankmo!" : ""}`
+                : `links via Sankmo fallback (Telegram)${fallbackCount > 0 ? " — check timing in logs" : ""}`}
             </p>
           </div>
         </div>
+
+        {/* Mismatch warning: Sankmo is priority 1 but ExtraPe is winning most conversions */}
+        {mismatch && (
+          <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+            <span className="font-semibold">⚠ Sankmo is set as priority 1, but ExtraPe is converting more links.</span>{" "}
+            Sankmo (via Telegram) can take 5–8 s per link. ExtraPe now waits 7 s before it kicks in as fallback, so Sankmo
+            should win if it responds in time. If you still see ExtraPe winning, check that your Telegram session is active
+            and Sankmo bot is responding quickly.
+          </div>
+        )}
 
         {/* Converter breakdown circles + bar */}
         {summary && summary.converted > 0 && (

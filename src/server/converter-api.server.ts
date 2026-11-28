@@ -17,7 +17,8 @@ export async function apiKeyStatus() {
   const s = await getSettings();
   const order = (s.api_converter_order as string[] | undefined) || ["extrape", "sankmo"];
   const disabled = (s.api_converter_disabled as string[] | undefined) || [];
-  return { has_key: !!row?.hint, hint: row?.hint || null, created_at: row?.created_at || null, last_used_at: row?.last_used_at || null, uses: row?.uses || 0, order, disabled, per_minute: PER_MINUTE, max_links: MAX_LINKS };
+  const primary = order.find((k) => !disabled.includes(k)) || "extrape";
+  return { has_key: !!row?.hint, hint: row?.hint || null, created_at: row?.created_at || null, last_used_at: row?.last_used_at || null, uses: row?.uses || 0, order, disabled, primary, per_minute: PER_MINUTE, max_links: MAX_LINKS };
 }
 
 /** A new key replaces the old one at once; the full key is shown only now. */
@@ -50,7 +51,16 @@ async function apiSettings() {
   const apiDisabled: string[] = (s.api_converter_disabled as string[] | undefined) || [];
   // Ensure all three converters appear in the order list (extras at the end, never used unless enabled)
   const fullOrder = [...new Set([...apiOrder, "extrape", "sankmo", "earnkaro"])];
-  return { ...s, converter_order: fullOrder, converter_disabled: [...new Set([...apiDisabled])], affiliate_chains: {}, affiliate_routes: {} };
+  return { ...s, converter_order: fullOrder, converter_disabled: [...new Set([...apiDisabled])], affiliate_chains: {}, affiliate_routes: {}, _api_primary: apiOrder.find((k) => !apiDisabled.includes(k)) || "extrape" };
+}
+
+/** Hedge delay in ms: how long to wait before starting the backup converter.
+ *  Sankmo via Telegram takes 5–8 s, so when it is primary give it a full 7 s head-start
+ *  before ExtraPe kicks in as fallback. When ExtraPe is primary the standard 0.9 s hedge
+ *  covers Sankmo as a fast fallback. */
+function apiHedgeMs(settings: any): number {
+  const primary: string = (settings as any)._api_primary || "extrape";
+  return primary === "sankmo" ? 7000 : 900;
 }
 
 const shopLink = (u: string) => { try { return !socialLink(u) && (detectStore(u) !== "Other" || isShortLink(u)); } catch { return false; } };
@@ -72,7 +82,7 @@ async function convertOne(url: string, settings: any) {
   const key = conv.reuseKey(step.cleaned);
   const hit = (await conv.recall(db, [key])).get(key);
   if (hit?.converted) return { ok: true, original, cleaned: step.cleaned, converted: hit.converted, store: step.store, service: hit.service || null, cached: true, status: "converted" as const, error: null };
-  const r: any = await hedgedConvert(step, settings);
+  const r: any = await hedgedConvert(step, settings, apiHedgeMs(settings));
   const ok = !r?.error && r?.changed && r.converted;
   if (ok && !r.shared) void conv.remember(db, [[key, { converted: r.converted, service: r.service || null }, 7 * 86400_000]]).catch(() => {});
   return ok
