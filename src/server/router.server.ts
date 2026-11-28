@@ -124,6 +124,7 @@ export async function handle(request: Request, splat: string) {
       if (method === "POST" && b === "key") return json(await capi.newApiKey());
       if (method === "DELETE" && b === "key") return json(await capi.removeApiKey());
       if (method === "DELETE" && b === "logs") return json(await capi.clearApiLogs());
+      if (method === "DELETE" && b === "converter-cache") return json(await capi.clearConverterCache(qp("service") || undefined));
     }
     if (a === "reader" && b === "speed" && method === "GET") return json(await (await import("./private-reader.server")).readerSpeed());
     if (a === "reader" && b === "status" && method === "GET") return json({ ...(await (await import("./private-reader.server")).readerStatus()), has_login: !!(await core.getSettings()).tg_session });

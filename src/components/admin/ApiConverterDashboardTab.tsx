@@ -164,6 +164,17 @@ export const ApiConverterDashboardTab = () => {
     }
   };
 
+  const clearServiceCache = async (service: string) => {
+    if (!window.confirm(`Clear all cached "${service}" affiliate links from converter memory?\n\nThis affects both the API converter and the private channel reader. No deals will be re-posted — the next conversion for each product will just make a fresh API call through your current priority order.`)) return;
+    try {
+      await api.delete(`/converter-api/converter-cache?service=${encodeURIComponent(service)}`);
+      toast.success(`${service} cached links cleared — next conversions will use your current priority order`);
+      await load();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
   const copy = (text: string) => {
     void navigator.clipboard.writeText(text).then(() => toast.success("Copied"));
   };
@@ -226,6 +237,17 @@ export const ApiConverterDashboardTab = () => {
             {logs.length > 0 && (
               <Button data-testid="api-dashboard-clear" className={ghostBtn} onClick={clear}>
                 <Trash2 className="mr-1.5 h-4 w-4" /> Clear logs
+              </Button>
+            )}
+            {/* Clear cached links for a specific service so the next conversion uses the current priority order */}
+            {(summary?.by_service?.["ExtraPe"] ?? 0) > 0 && (
+              <Button
+                data-testid="api-dashboard-clear-extrape-cache"
+                className={`${ghostBtn} text-amber-700 hover:text-amber-900`}
+                title="Remove old ExtraPe cached links — next conversions will freshly convert through your current priority order (affects API + reader, no re-posts)"
+                onClick={() => clearServiceCache("ExtraPe")}
+              >
+                <Trash2 className="mr-1.5 h-4 w-4" /> Clear ExtraPe cache
               </Button>
             )}
           </div>

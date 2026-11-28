@@ -159,3 +159,15 @@ export async function clearApiLogs() {
   await (await logsCol()).deleteMany({});
   return { ok: true };
 }
+
+/** Remove cached converted links from converter_memory.
+ *  Pass service="ExtraPe" (or "Sankmo"/"EarnKaro") to wipe only that service's cache entries.
+ *  Omit to clear everything. This is shared with the private channel reader — no re-posts happen,
+ *  but the next conversion for each product will make a fresh API call. */
+export async function clearConverterCache(service?: string) {
+  const db = await mongo();
+  const col = db.collection("converter_memory");
+  const filter = service ? { "v.service": service } : {};
+  const { deletedCount } = await col.deleteMany(filter);
+  return { ok: true, deleted: deletedCount, service: service || "all" };
+}
