@@ -56,7 +56,7 @@ export const SankmoTab = () => {
   const save = async (extra = {}) => {
     try {
       const { data } = await api.put("/settings", { sankmo_api_url: s.sankmo_api_url,
-        convert_enabled: s.convert_enabled, sankmo_bot: s.sankmo_bot, convert_mode: s.convert_mode, sankmo_token: token, earnkaro_token: earnkaroToken, extrape_token: extrapeToken, ...extra });
+        convert_enabled: s.convert_enabled, sankmo_bot: s.sankmo_bot, convert_mode: s.convert_mode, sankmo_prefer_token: s.sankmo_prefer_token, sankmo_token: token, earnkaro_token: earnkaroToken, extrape_token: extrapeToken, ...extra });
       setS(data); setToken(""); setEarnkaroToken(""); setExtrapeToken("");
       toast.success("Affiliate settings saved");
     } catch (e) { toast.error(errMsg(e)); }
@@ -96,7 +96,19 @@ export const SankmoTab = () => {
           )}
           <div><Label className="text-xs text-slate-600">Sankmo token {s.sankmo_token_masked && <span className="font-mono text-emerald-700">· saved {s.sankmo_token_masked}</span>}</Label>
             <Input data-testid="sankmo-token-input" type="password" value={token} onChange={(e) => setToken(e.target.value)}
-              placeholder={s.sankmo_token_masked ? "Leave empty to keep current token" : "Paste your Sankmo token"} className={fieldCls} /></div>
+              placeholder={s.sankmo_token_masked ? "Leave empty to keep current token" : "Paste your Sankmo token"} className={fieldCls} />
+          </div>
+          <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
+            <Switch data-testid="sankmo-prefer-token-switch" checked={!!s.sankmo_prefer_token} onCheckedChange={(v) => save({ sankmo_prefer_token: v })} disabled={!s.sankmo_token_masked} />
+            <div>
+              <span className="text-sm font-medium">Use token (fast HTTP)</span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {s.sankmo_token_masked
+                  ? "Skip Telegram session — convert directly via Sankmo API token (~200–500 ms, like ExtraPe)."
+                  : "Save a Sankmo token above first to enable this."}
+              </p>
+            </div>
+          </div>
           <div className="space-y-2 border-t border-slate-200 pt-4">
             <Label className="text-xs text-slate-600">EarnKaro API token {s.earnkaro_token_masked && <span className="font-mono text-emerald-700">· saved {s.earnkaro_token_masked}</span>}</Label>
             <Input data-testid="earnkaro-token-input" type="password" value={earnkaroToken} onChange={(e) => setEarnkaroToken(e.target.value)}
