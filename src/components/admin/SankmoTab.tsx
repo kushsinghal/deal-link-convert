@@ -87,7 +87,7 @@ export const SankmoTab = () => {
           <div className="flex flex-wrap gap-2">{modeBtn("sankmo_api", "Sankmo API token")}{modeBtn("api", "Custom Sankmo API")}</div>
           {s.convert_mode === "sankmo_api" ? (
               <p data-testid="sankmo-api-help" className="rounded-xl border border-slate-200 bg-[#F5F2EA] p-3 text-xs text-slate-700">
-              Sankmo converts best through your Telegram login below (@sankmo_bot). The token here is only used when Telegram is not connected.
+              Sankmo converts via your Telegram session by default. Enable <strong>⚡ Use token (fast HTTP)</strong> below to bypass Telegram and use the direct API instead.
             </p>
           ) : s.convert_mode === "telegram" ? <p data-testid="sankmo-telegram-mode-hint" className="text-xs">Telegram login is in the Sankmo via Telegram panel.</p> : (
             <div><Label className="text-xs text-slate-600">Converter API URL</Label>
@@ -98,14 +98,16 @@ export const SankmoTab = () => {
             <Input data-testid="sankmo-token-input" type="password" value={token} onChange={(e) => setToken(e.target.value)}
               placeholder={s.sankmo_token_masked ? "Leave empty to keep current token" : "Paste your Sankmo token"} className={fieldCls} />
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
-            <Switch data-testid="sankmo-prefer-token-switch" checked={!!s.sankmo_prefer_token} onCheckedChange={(v) => save({ sankmo_prefer_token: v })} disabled={!s.sankmo_token_masked} />
+          <div className={`flex items-start gap-3 rounded-xl border p-3 ${s.sankmo_prefer_token ? "border-blue-300 bg-blue-50" : "border-slate-200 bg-slate-50"}`}>
+            <Switch data-testid="sankmo-prefer-token-switch" checked={!!s.sankmo_prefer_token} onCheckedChange={(v) => save({ sankmo_prefer_token: v })} className="mt-0.5" />
             <div>
-              <span className="text-sm font-medium">Use token (fast HTTP)</span>
+              <span className="text-sm font-semibold">⚡ Use token (fast HTTP)</span>
               <p className="text-xs text-slate-500 mt-0.5">
-                {s.sankmo_token_masked
-                  ? "Skip Telegram session — convert directly via Sankmo API token (~200–500 ms, like ExtraPe)."
-                  : "Save a Sankmo token above first to enable this."}
+                {s.sankmo_prefer_token
+                  ? "✅ Active — Sankmo calls direct API (~200–500 ms). Telegram session is bypassed."
+                  : s.sankmo_token_masked
+                    ? "Off — currently using Telegram session (slow). Turn on to use the saved token directly instead."
+                    : "Save a Sankmo token above and turn this on to skip the slow Telegram bot."}
               </p>
             </div>
           </div>
