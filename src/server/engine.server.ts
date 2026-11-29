@@ -639,13 +639,8 @@ async function convertWithSankmoApi(url: string, settings: any) {
   throw new Error("Sankmo returned no earning link");
 }
 
-// Sankmo: use direct token API when sankmo_prefer_token is true (fast, like ExtraPe),
-// otherwise fall back to Telegram bot session → custom API → bearer token.
+// Sankmo: Telegram bot login first, otherwise the custom API or token.
 async function convertWithSankmo(url: string, settings: any) {
-  // If user toggled "Use token (fast HTTP)" prefer the direct token path even when a session exists.
-  if (settings.sankmo_prefer_token && (settings.sankmo_token || "").trim()) {
-    return convertWithSankmoToken(url, settings);
-  }
   if (settings.tg_session) return (await import("./sankmo-bot.server")).convertViaSankmoBot(url, { signal: settings.cancel_signal, timeoutMs: settings.sankmo_timeout_ms });
   if (settings.convert_mode === "api" && (settings.sankmo_api_url || "").trim()) return convertWithSankmoApi(url, settings);
   return convertWithSankmoToken(url, settings);

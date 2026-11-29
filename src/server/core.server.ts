@@ -35,7 +35,7 @@ const SPLIT_MAX = 10;
 const DEFAULT_SETTINGS = {
   auto_post: true, auto_publish: true, supercoin_enabled: true, gold_enabled: true, giftcard_enabled: true, giftcard_min: 5,
   product_enabled: true, product_min: 70, loot_enabled: true, keywords: [],
-  convert_enabled: true, sankmo_api_url: "", sankmo_token: "", convert_mode: "sankmo_api", sankmo_prefer_token: false,
+  convert_enabled: true, sankmo_api_url: "", sankmo_token: "", convert_mode: "sankmo_api",
   earnkaro_token: "", extrape_token: "", amazon_tag: "", amazon_route: "default", affiliate_routes: {}, affiliate_chains: {}, store_support: null, telegram_converter_token: "", telegram_converter_username: "", telegram_converter_url: "", telegram_converter_connected: false,
   bot_tweets_enabled: true, bot_tweets_public: true, bot_tweets_count: 7,
   check_interval_minutes: 5, check_interval_seconds: 300, post_style: "simple", max_posts_per_update: 20,
@@ -834,7 +834,7 @@ export async function writeSettings(body: any) {
     if (upd.amazon_tag && !/^[A-Za-z0-9][A-Za-z0-9-]{0,60}-21$/.test(upd.amazon_tag)) throw new HttpError(400, "Enter your issued Amazon.in tracking tag ending in -21, or leave it empty");
   }
   if ("amazon_route" in upd && !["default", "extrape", "earnkaro", "amazon", "original"].includes(upd.amazon_route)) throw new HttpError(400, "Choose a valid Amazon route");
-  for (const key of ["bot_tweets_enabled", "bot_tweets_public", "sankmo_prefer_token"]) if (key in upd && typeof upd[key] !== "boolean") throw new HttpError(400, `${key} must be true or false`);
+  for (const key of ["bot_tweets_enabled", "bot_tweets_public"]) if (key in upd && typeof upd[key] !== "boolean") throw new HttpError(400, `${key} must be true or false`);
   if ("bot_tweets_count" in upd && ![5, 6, 7].includes(upd.bot_tweets_count)) throw new HttpError(400, "Choose 5, 6 or 7 tweets");
   for (const k of ["telegram_converter_username", "telegram_converter_url", "telegram_converter_connected", "store_support"]) delete upd[k];
   if ("affiliate_chains" in upd) {
