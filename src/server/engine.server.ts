@@ -684,6 +684,7 @@ async function runChain(url: string, settings: any, chain: string[], used?: { se
     const [name, fn] = key === "amazon" ? ["Amazon.in", (u, s) => amazonAffiliate(u, s.amazon_tag)] : CONVERTERS[key];
     try { const out = await fn(url, settings); if (used) used.service = name; return out; } catch (e) {
       const msg = e?.message || `${name} conversion failed`;
+      console.error(`[converter] ${name} failed for ${url.slice(0, 80)}: ${msg}`);
       void import("./telegram-converter.server").then((t) => t.alertIfKeyFailed(msg)).catch(() => {});
       errors.push(errors.length && !msg.startsWith(name) ? `${name} backup: ${msg}` : msg);
     }
