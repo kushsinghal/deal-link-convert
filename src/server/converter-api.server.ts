@@ -81,9 +81,10 @@ async function convertOne(url: string, settings: any) {
       error: step.own ? "Already your affiliate link" : "Not a supported shop link",
     };
   }
+  // Always do a fresh conversion — never serve cached results for API requests.
+  // We still write the result to converter_memory so the Telegram channel reader
+  // can benefit from already-converted links (its recall() path is unaffected).
   const key = conv.reuseKey(step.cleaned);
-  const hit = (await conv.recall(db, [key])).get(key);
-  if (hit?.converted) return { ok: true, original, cleaned: step.cleaned, converted: hit.converted, store: step.store, service: hit.service || null, cached: true, status: "converted" as const, error: null };
   const r: any = await hedgedConvert(step, settings, apiHedgeMs(settings));
   const ok = !r?.error && r?.changed && r.converted;
   if (ok && !r.shared) void conv.remember(db, [[key, { converted: r.converted, service: r.service || null }, 7 * 86400_000]]).catch(() => {});
