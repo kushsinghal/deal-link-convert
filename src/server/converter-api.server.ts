@@ -94,9 +94,11 @@ async function convertOne(url: string, settings: any) {
   const r: any = await hedgedConvert(step, settings, apiHedgeMs(settings));
   const ok = !r?.error && r?.changed && r.converted;
   if (ok && !r.shared) void conv.remember(db, [[key, { converted: r.converted, service: r.service || null }, 7 * 86400_000]]).catch(() => {});
+  // debug_info: visible in logs to diagnose converter routing issues
+  const debug_info = `primary=${(settings as any)._api_primary || "?"} prefer_token=${!!((settings as any).sankmo_prefer_token)} has_token=${!!String((settings as any).sankmo_token || "").trim()}`;
   return ok
-    ? { ok: true, original, cleaned: step.cleaned, converted: r.converted, store: step.store, service: r.service || null, cached: false, status: "converted" as const, error: null }
-    : { ok: false, original, cleaned: step.cleaned, converted: null, store: step.store, service: null, status: "failed" as const, error: String(r?.error || "Not converted").slice(0, 200) };
+    ? { ok: true, original, cleaned: step.cleaned, converted: r.converted, store: step.store, service: r.service || null, cached: false, status: "converted" as const, error: null, debug_info }
+    : { ok: false, original, cleaned: step.cleaned, converted: null, store: step.store, service: null, status: "failed" as const, error: String(r?.error || "Not converted").slice(0, 200), debug_info };
 }
 
 /** Body: {"url": "..."} or {"urls": [...]} or {"text": "post with links"}. Unconverted links come back with ok:false. */
@@ -128,6 +130,7 @@ export async function apiConvert(request: Request, body: any) {
     service: r.service,
     cached: !!(r as any).cached,
     error: r.error,
+    debug_info: (r as any).debug_info || null,
     ms,
   }));
   void (await logsCol()).insertMany(logRows).catch(() => {});

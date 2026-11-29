@@ -22,6 +22,7 @@ type LogRow = {
   cached?: boolean;
   error?: string | null;
   ms?: number;
+  debug_info?: string | null;
 };
 
 type ApiLogsResponse = {
@@ -421,6 +422,7 @@ export const ApiConverterDashboardTab = () => {
                 <p className="text-xs text-amber-800">Already your affiliate link — not converted again.</p>
               )}
               {row.error && row.status !== "own" && <p className="text-xs text-rose-600">{row.error}</p>}
+              {(row as any).debug_info && <p className="text-xs text-slate-400 font-mono">{(row as any).debug_info}</p>}
             </div>
           ))}
 
