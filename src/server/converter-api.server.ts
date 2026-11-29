@@ -56,15 +56,16 @@ async function apiSettings() {
 
 /** Hedge delay in ms: how long to wait before starting the backup converter.
  *  Sankmo via Telegram takes 5–8 s → 7 s head-start.
- *  Sankmo via token (fast HTTP) takes ~300 ms → 0.9 s head-start (same as ExtraPe).
+ *  Sankmo via token (fast HTTP) takes ~200–800 ms → 2 s head-start (enough room before EarnKaro wins).
  *  EarnKaro HTTP API takes 3–15 s → 12 s head-start (its own timeout is 15 s).
  *  ExtraPe is fast (< 2 s) → standard 0.9 s hedge so Sankmo/EarnKaro kick in quickly as backup. */
 function apiHedgeMs(settings: any): number {
   const primary: string = (settings as any)._api_primary || "extrape";
   if (primary === "sankmo") {
-    // If user switched Sankmo to fast token mode, treat it like ExtraPe (short hedge).
+    // If user switched Sankmo to fast token mode, give it 2 s before EarnKaro hedges.
+    // Even on a slow network Sankmo token finishes within 2 s; Telegram mode needs the full 7 s.
     const tokenMode = !!(settings as any).sankmo_prefer_token && !!String((settings as any).sankmo_token || "").trim();
-    return tokenMode ? 900 : 7000;
+    return tokenMode ? 2000 : 7000;
   }
   if (primary === "earnkaro") return 12000;
   return 900;
