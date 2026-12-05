@@ -1,6 +1,7 @@
 import * as engine from "./engine.server";
 import { mongo } from "./db.server";
 import { normalizeSource } from "./source-input.server";
+import { X_RECENT_WINDOW_MS } from "../lib/bot-commands";
 
 export const NITTER_MIRRORS = ["nitter.net", "xcancel.com", "nitter.poast.org", "nitter.mie.foundation", "nitter.mizuki.st", "nitter.privacydev.net"];
 const X_MIN_GAP_MS = 30 * 60e3;
@@ -186,13 +187,14 @@ export async function recentTweets(input: string, count = 7) {
     pendingReads.set(username, job);
   }
   const result = await job;
-  return { ...result, items: result.items.slice(0, limit) };
+  const cutoff = Date.now() - X_RECENT_WINDOW_MS;
+  return { ...result, items: result.items.filter((item: any) => Date.parse(item.posted_at) >= cutoff).slice(0, limit) };
 }
 
 async function readRecent(username: string) {
   const db = await mongo(), cache = db.collection("x_display_cache");
   const old = await cache.findOne({ _id: username as any }, { projection: { _id: 0 } });
-  const cached = old?.items?.length && Date.now() - new Date(old.fetched_at).getTime() < 86400e3;
+  const cached = old?.items?.length && Date.now() - new Date(old.fetched_at).getTime() <= X_RECENT_WINDOW_MS;
   if (cached && Date.now() - new Date(old.fetched_at).getTime() < 5 * 60e3) return { username, items: old.items, via: old.via, fetched_at: old.fetched_at, cached: true, stale: false };
   if (old?.retry_after > Date.now()) {
     if (cached) return { username, items: old.items, via: old.via, fetched_at: old.fetched_at, cached: true, stale: true };
@@ -205,10 +207,10 @@ async function readRecent(username: string) {
     const items = [...new Map(result.items.map(it => [it.ext_id, it])).values()].sort((a: any, b: any) => (Date.parse(b.posted_at) || 0) - (Date.parse(a.posted_at) || 0)).slice(0, 10);
     const xState = result.via === "X backup" ? await db.collection("x_users").findOne({ username }, { projection: { _id: 0, last_at: 1 } }) : null;
     const fetched_at = xState?.last_at || new Date().toISOString();
-    await cache.updateOne({ _id: username as any }, { $set: { items, via: result.via, fetched_at, retry_after: 0, preferred_feed: result.via?.startsWith("http") ? result.via : source.preferred_feed, expires_at: new Date(Date.now() + 86400e3) } }, { upsert: true });
+    await cache.updateOne({ _id: username as any }, { $set: { items, via: result.via, fetched_at, retry_after: 0, preferred_feed: result.via?.startsWith("http") ? result.via : source.preferred_feed, expires_at: new Date(Date.now() + X_RECENT_WINDOW_MS) } }, { upsert: true });
     return { username, items, via: result.via, fetched_at, cached: !!xState && Date.now() - Date.parse(fetched_at) > 1000, stale: false };
   } catch (e) {
-    await cache.updateOne({ _id: username as any }, { $set: { retry_after: Date.now() + 60e3, expires_at: new Date(Date.now() + 86400e3) } }, { upsert: true });
+    await cache.updateOne({ _id: username as any }, { $set: { retry_after: Date.now() + 60e3 }, $setOnInsert: { expires_at: new Date(Date.now() + 60e3) } }, { upsert: true });
     if (cached) return { username, items: old.items, via: old.via, fetched_at: old.fetched_at, cached: true, stale: true };
     throw e;
   }

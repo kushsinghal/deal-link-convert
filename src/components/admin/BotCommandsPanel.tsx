@@ -10,7 +10,7 @@ export const BotCommandsPanel = ({ s, reload }: { s: any; reload: () => void }) 
   const [busy, setBusy] = useState(false);
   const save = async (patch: any) => { setBusy(true); try { await api.put("/settings", patch); reload(); toast.success("Bot preferences saved"); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); } };
   const sync = async () => { setBusy(true); try { await api.post("/telegram/converter/menu"); toast.success("Telegram command menu updated"); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); } };
-  return <Panel testid="bot-commands-panel" title="Bot menu & X posts" desc="/tweets for recent accounts · /xsearch to discover public accounts">
+  return <Panel testid="bot-commands-panel" title="Bot menu & X posts" desc="/tweets for the past 7 days of lookups · /xsearch to discover public accounts">
     <div className="space-y-4">
       <label className="flex items-center justify-between gap-3 text-sm">Enable tweet lookup<Switch data-testid="bot-tweets-enabled" aria-label="Enable tweet lookup" checked={s.bot_tweets_enabled === true} disabled={busy} onCheckedChange={v => save({ bot_tweets_enabled: v })} /></label>
       <label className="flex items-center justify-between gap-3 text-sm">Anyone can request tweets<Switch data-testid="bot-tweets-public" aria-label="Anyone can request tweets" checked={s.bot_tweets_public !== false} disabled={busy} onCheckedChange={v => save({ bot_tweets_public: v })} /></label>

@@ -32,6 +32,7 @@ export async function mongo() {
         db.collection("deal_images").createIndex({ created_at: 1 }, { expireAfterSeconds: 7 * 86400 }),
         db.collection("request_limits").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
         db.collection("telegram_tweet_jobs").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
+        db.collection("telegram_tweet_history").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
         db.collection("x_display_cache").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
         db.collection("telegram_login_pending").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
       ]).catch((e) => console.warn("index setup", e?.message));

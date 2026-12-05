@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { backupUrls, mapScraped, mapTweets, nitterUser, searchXProfiles, xUsername } from "../server/x-feed.server";
+import { backupUrls, mapScraped, mapTweets, nitterUser, recentTweets, searchXProfiles, xUsername } from "../server/x-feed.server";
+import { X_RECENT_WINDOW_MS } from "../lib/bot-commands";
+
+const cache = vi.hoisted(() => ({ findOne: vi.fn() }));
+vi.mock("../server/db.server", () => ({ mongo: async () => ({ collection: () => cache }) }));
 
 vi.mock("@the-convocation/twitter-scraper", () => ({ Scraper: class {
   async setCookies() {}
@@ -48,4 +52,19 @@ it("returns the first seven distinct public X profiles in search order", async (
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("serves a six-day-old cached snapshot but filters posts outside the seven-day window", async () => {
+  const day = X_RECENT_WINDOW_MS / 7;
+  const now = Date.now();
+  cache.findOne.mockResolvedValueOnce({
+    fetched_at: new Date(now - 6 * day).toISOString(),
+    retry_after: now + day,
+    items: [
+      { ext_id: "fresh", posted_at: new Date(now - 6 * day).toISOString() },
+      { ext_id: "expired", posted_at: new Date(now - 8 * day).toISOString() },
+      { ext_id: "undated" },
+    ],
+  });
+  expect(await recentTweets("example", 7)).toMatchObject({ cached: true, stale: true, items: [{ ext_id: "fresh" }] });
 });

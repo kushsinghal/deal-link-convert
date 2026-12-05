@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { checkConverterHealth, lastBackground, receiveConverter, webhookSecret } from "../server/telegram-converter.server";
+import { X_RECENT_WINDOW_MS } from "../lib/bot-commands";
 
 const fixtures = vi.hoisted(() => ({
   token: `123456:${"x".repeat(30)}`,
-  history: new Map<string, string[]>(),
+  history: new Map<string, { username: string; looked_up_at: Date }[]>(),
   jobs: new Set<string>(),
   search: vi.fn(),
   tweets: vi.fn(),
@@ -28,12 +29,12 @@ vi.mock("../server/x-feed.server", () => ({
 vi.mock("../server/db.server", () => ({
   mongo: async () => ({ collection: (name: string) => {
     if (name === "telegram_tweet_history") return {
-      findOne: async ({ _id }: { _id: string }) => ({ handles: fixtures.history.get(_id) }),
+      findOne: async ({ _id }: { _id: string }) => ({ entries: fixtures.history.get(_id) }),
       updateOne: async ({ _id }: { _id: string }, pipeline: any) => {
-        const [{ $concatArrays: [handles, filter] }, limit] = pipeline[0].$set.handles.$slice;
-        const username = filter.$filter.cond.$ne[1];
-        const prior = (fixtures.history.get(_id) || []).filter(handle => handle !== username);
-        fixtures.history.set(_id, [...handles, ...prior].slice(0, limit));
+        const [entries, filter] = pipeline[0].$set.entries.$concatArrays;
+        const [{ $ne: [, username] }, { $gte: [, cutoff] }] = filter.$filter.cond.$and;
+        const prior = (fixtures.history.get(_id) || []).filter(entry => entry.username !== username && entry.looked_up_at >= cutoff);
+        fixtures.history.set(_id, [...entries, ...prior]);
       },
     };
     if (name === "telegram_tweet_jobs") return {
@@ -100,17 +101,24 @@ it("finds accounts, accepts account and count buttons, and remembers the selecte
   expect(fixtures.tweets).toHaveBeenCalledExactlyOnceWith("dealfinder", 1);
   expect(sent.some(({ method, body }) => method === "answerCallbackQuery" && body.callback_query_id === "callback")).toBe(true);
   expect((await update("/tweets")).reply_markup.inline_keyboard[0][0].callback_data).toBe("tweets:dealfinder");
-  expect((await update("/tweets", 2)).text).toContain("No recent X accounts");
+  expect((await update("/tweets", 2)).text).toContain("No X accounts looked up");
 });
 
-it("accepts direct counts, moves an existing handle to the front, and excludes empty results", async () => {
-  fixtures.history.set("123456:1", ["one", "two", "three", "four", "five", "six", "seven"]);
+it("keeps valid attempts, including failures, and pages through all accounts from the past week", async () => {
+  const day = X_RECENT_WINDOW_MS / 7;
+  fixtures.history.set("123456:1", ["one", "two", "three", "four", "five", "six", "seven", "eight", "expired"].map(username => ({
+    username, looked_up_at: new Date(Date.now() - (username === "expired" ? 8 * day : 6 * day)),
+  })));
   fixtures.tweets.mockResolvedValueOnce({ username: "two", items: [{ ext_id: "12345", text: "A deal" }] });
-  fixtures.tweets.mockResolvedValueOnce({ username: "missing", items: [] });
+  fixtures.tweets.mockRejectedValueOnce(new Error("Feed unavailable"));
   await update("/tweets @TWO 4");
   await update("/tweets @missing 2");
   expect(fixtures.tweets).toHaveBeenNthCalledWith(1, "two", 4);
-  expect(fixtures.history.get("123456:1")).toEqual(["two", "one", "three", "four", "five", "six", "seven"]);
+  expect(fixtures.history.get("123456:1")?.map(entry => entry.username)).toEqual(["missing", "two", "one", "three", "four", "five", "six", "seven", "eight"]);
+  const first = await update("/tweets");
+  expect(first.text).toContain("past 7 days");
+  const second = await update("", 1, first.reply_markup.inline_keyboard.at(-1)[0].callback_data);
+  expect(second.reply_markup.inline_keyboard.flat().map((button: any) => button.text)).toEqual(["@seven", "@eight", "Previous"]);
 });
 
 it("upgrades an existing webhook to receive account and count button presses", async () => {
