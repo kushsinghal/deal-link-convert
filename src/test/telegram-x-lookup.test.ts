@@ -7,6 +7,7 @@ const fixtures = vi.hoisted(() => ({
   history: new Map<string, { username: string; looked_up_at: Date }[]>(),
   jobs: new Set<string>(),
   search: vi.fn(),
+  savedSearch: vi.fn(),
   tweets: vi.fn(),
   ready: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("../server/rate-limit.server", () => ({ takeRateLimit: async () => true 
 vi.mock("../server/x-feed.server", () => ({
   recentTweets: fixtures.tweets,
   searchXProfiles: fixtures.search,
+  searchSavedXProfiles: fixtures.savedSearch,
   xProfileSearchReady: fixtures.ready,
 }));
 vi.mock("../server/db.server", () => ({
@@ -44,7 +46,7 @@ vi.mock("../server/db.server", () => ({
       },
       updateOne: async () => ({}),
     };
-    if (name === "telegram_converter_chats") return { findOne: async () => null };
+    if (name === "telegram_converter_chats") return { findOne: async ({ _id }: { _id: string }) => _id === "123456:3" ? {} : null };
     throw new Error(`Unexpected collection ${name}`);
   } }),
 }));
@@ -59,6 +61,7 @@ beforeEach(() => {
   fixtures.history.clear();
   fixtures.ready.mockReturnValue(true);
   fixtures.search.mockReset();
+  fixtures.savedSearch.mockReset();
   fixtures.tweets.mockReset();
   vi.stubEnv("SESSION_SECRET", "test-secret-for-telegram-x-lookup");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -125,4 +128,18 @@ it("upgrades an existing webhook to receive account and count button presses", a
   expect(await checkConverterHealth()).toEqual({ checked: true, ok: true });
   expect(sent.map(({ method }) => method)).toEqual(["getWebhookInfo", "setWebhook"]);
   expect(sent[1]?.body).toMatchObject({ url: webhook, allowed_updates: ["message", "channel_post", "callback_query"], drop_pending_updates: false });
+});
+
+it("uses saved feeds without X login for a connected chat and keeps them private from unconnected chats", async () => {
+  fixtures.ready.mockReturnValue(false);
+  fixtures.savedSearch.mockResolvedValue([{ username: "tapworthy", name: "Tap Worthy" }]);
+  expect((await update("/xsearch tap worthy", 2)).text).toContain("Connect this chat");
+  expect(fixtures.savedSearch).not.toHaveBeenCalled();
+
+  expect((await update("/xsearch tap worthy", 3)).text).toContain("Searching saved DealLoot X feeds");
+  expect(fixtures.search).not.toHaveBeenCalled();
+  expect(fixtures.savedSearch).toHaveBeenCalledWith("tap worthy");
+  const result = sent.find(entry => entry.method === "sendMessage")?.body;
+  expect(result.text).toContain("Saved DealLoot X feeds");
+  expect(result.reply_markup.inline_keyboard[0][0].callback_data).toBe("tweets:tapworthy");
 });

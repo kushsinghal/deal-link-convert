@@ -1,5 +1,5 @@
 import { mongo } from "./db.server";
-import { recentTweets, searchXProfiles, xProfileSearchReady } from "./x-feed.server";
+import { recentTweets, searchSavedXProfiles, searchXProfiles, xProfileSearchReady } from "./x-feed.server";
 import { takeRateLimit } from "./rate-limit.server";
 import { X_RECENT_WINDOW_MS } from "../lib/bot-commands";
 
@@ -53,7 +53,8 @@ export async function startTweetCommand(settings: any, msg: any, updateId: numbe
   const search = /^\/xsearch(?:@\w+)?(?:\s+(.*))?$/i.exec(text);
   const query = search?.[1]?.trim().replace(/\s+/g, " ");
   if (search && (!query || !/^[\p{L}\p{M}\p{N} _'’.@&"-]{1,50}$/u.test(query))) return reply("Use /xsearch keywords (1–50 characters). Example: /xsearch India deals");
-  if (search && !xProfileSearchReady()) return reply("Account search is unavailable until the bot owner configures X login.");
+  const globalSearch = xProfileSearchReady();
+  if (search && !globalSearch && !connected) return reply("Connect this chat to search DealLoot’s saved X feeds. Searching all of X requires the owner to configure X login on Render.");
   const match = /^\/tweets(?:@\w+)?\s+(@?[A-Za-z0-9_]{1,15})(?:\s+([1-7]))?$/i.exec(text);
   const recent = button && "page" in button ? button.page : !button && /^\/tweets(?:@\w+)?$/i.test(text) ? 0 : null;
   const account = button && "username" in button ? button : undefined;
@@ -96,9 +97,19 @@ export async function startTweetCommand(settings: any, msg: any, updateId: numbe
   const task = (async () => {
     try {
       if (query) {
-        const profiles = await searchXProfiles(query);
-        if (profiles.length) await send(`X accounts matching “${query}”. Tap an account to choose how many posts to fetch.`, accountButtons(profiles));
-        else await send(`No public X accounts found for “${query}”.`);
+        const profiles = globalSearch ? await searchXProfiles(query).catch(error => {
+          if (!connected) throw error;
+          return [];
+        }) : [];
+        if (profiles.length) {
+          await send(`X accounts matching “${query}”. Tap an account to choose how many posts to fetch.`, accountButtons(profiles));
+        } else if (connected) {
+          const saved = await searchSavedXProfiles(query);
+          if (saved.length) await send(`Saved DealLoot X feeds matching “${query}”. Tap an account to choose how many posts to fetch.`, accountButtons(saved));
+          else await send(`No saved DealLoot X feeds match “${query}”. Add a known X profile under Sources, or use /tweets @handle if you already know the handle.`);
+        } else {
+          await send(`No public X accounts found for “${query}”.`);
+        }
       } else {
         const legacyEntries = { $map: { input: { $ifNull: ["$handles", []] }, in: { username: "$$this", looked_up_at: now } } };
         const otherEntries = { $filter: { input: { $ifNull: ["$entries", legacyEntries] }, cond: { $and: [
@@ -120,5 +131,6 @@ export async function startTweetCommand(settings: any, msg: any, updateId: numbe
       await send(query ? "Could not search X accounts right now. Try again later." : "Could not read public posts for this handle right now. The feed may be unavailable, private or rate-limited. Try again later.").catch(() => {});
     } finally { active--; }
   })();
-  return { response: { method: "sendMessage", chat_id: msg.chat.id, text: query ? `Searching X for “${query}”…` : `Reading public posts from @${username} from the past 7 days…` }, task };
+  const progress = query ? `Searching ${globalSearch ? "X" : "saved DealLoot X feeds"} for “${query}”…` : `Reading public posts from @${username} from the past 7 days…`;
+  return { response: { method: "sendMessage", chat_id: msg.chat.id, text: progress }, task };
 }

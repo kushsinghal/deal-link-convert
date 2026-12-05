@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { backupUrls, mapScraped, mapTweets, nitterUser, recentTweets, searchXProfiles, xUsername } from "../server/x-feed.server";
+import { backupUrls, mapScraped, mapTweets, nitterUser, recentTweets, searchSavedXProfiles, searchXProfiles, xUsername } from "../server/x-feed.server";
 import { X_RECENT_WINDOW_MS } from "../lib/bot-commands";
 
-const cache = vi.hoisted(() => ({ findOne: vi.fn() }));
+const cache = vi.hoisted(() => ({ findOne: vi.fn(), find: vi.fn() }));
 vi.mock("../server/db.server", () => ({ mongo: async () => ({ collection: () => cache }) }));
 
 vi.mock("@the-convocation/twitter-scraper", () => ({ Scraper: class {
@@ -67,4 +67,17 @@ it("serves a six-day-old cached snapshot but filters posts outside the seven-day
     ],
   });
   expect(await recentTweets("example", 7)).toMatchObject({ cached: true, stale: true, items: [{ ext_id: "fresh" }] });
+});
+
+it("ranks saved handles and deduplicates the same X account saved as an RSS mirror", async () => {
+  cache.find.mockReturnValueOnce({ toArray: async () => [
+    { kind: "rss", value: "https://example.test/rss", name: "Tap Worthy site" },
+    { kind: "x", value: "worthydeals", name: "Tap Worthy Deals" },
+    { kind: "x", value: "tapworthy", name: "Tap Worthy" },
+    { kind: "rss", value: "https://nitter.net/tapworthy/rss", name: "Tap Worthy mirror" },
+  ] });
+  expect(await searchSavedXProfiles("Tap Worthy")).toEqual([
+    { username: "tapworthy", name: "Tap Worthy" },
+    { username: "worthydeals", name: "Tap Worthy Deals" },
+  ]);
 });

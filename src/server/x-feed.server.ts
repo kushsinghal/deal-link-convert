@@ -99,6 +99,32 @@ export async function searchXProfiles(query: string) {
   return [...profiles.values()];
 }
 
+export async function searchSavedXProfiles(query: string) {
+  const sources = (await mongo()).collection("sources");
+  const rows = await sources.find({ kind: { $in: ["x", "rss"] } }, {
+    projection: { _id: 0, kind: 1, name: 1, value: 1, x_username: 1 },
+  }).toArray();
+  const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  const terms = query.split(/\s+/).map(normalize).filter(Boolean);
+  if (!terms.length) return [];
+
+  const matches = new Map<string, { username: string; name: string; rank: number }>();
+  for (const row of rows) {
+    const username = xUsername(row).toLowerCase();
+    if (!/^[a-z0-9_]{1,15}$/.test(username)) continue;
+    const name = String(row.name || "").replace(/\s+/g, " ").trim().slice(0, 48);
+    const handle = normalize(username);
+    const title = normalize(name);
+    if (!terms.every(term => handle.includes(term) || title.includes(term))) continue;
+    const full = terms.join("");
+    const rank = handle === full ? 0 : title === full ? 1 : handle.startsWith(full) ? 2 : 3;
+    const previous = matches.get(username);
+    if (!previous || rank < previous.rank) matches.set(username, { username, name, rank });
+  }
+  return [...matches.values()].sort((a, b) => a.rank - b.rank || a.username.localeCompare(b.username)).slice(0, 7)
+    .map(({ username, name }) => ({ username, name }));
+}
+
 // Reads with a spare account's login cookies (unofficial; X may lock that account).
 async function fetchXCookie(username: string) {
   const client = await cookieScraper();
