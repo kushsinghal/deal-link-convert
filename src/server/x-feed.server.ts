@@ -62,7 +62,8 @@ export function mapTweets(data: any, username: string) {
 
 const env = (k: string) => (process.env[k] || "").trim();
 const hasOfficialToken = () => env("X_BEARER_TOKEN").startsWith("AAAA");
-export const xReady = () => !!(env("X_AUTH_TOKEN") && env("X_CT0")) || hasOfficialToken();
+export const xProfileSearchReady = () => !!(env("X_AUTH_TOKEN") && env("X_CT0"));
+export const xReady = () => xProfileSearchReady() || hasOfficialToken();
 
 export function mapScraped(tweets: any[], username: string) {
   return tweets.map((t) => {
@@ -74,17 +75,35 @@ export function mapScraped(tweets: any[], username: string) {
 }
 
 let scraper: any = null;
-// Reads with a spare account's login cookies (unofficial; X may lock that account).
-async function fetchXCookie(username: string) {
+async function cookieScraper() {
   if (!scraper) {
     const { Scraper } = await import("@the-convocation/twitter-scraper");
     const s = new Scraper({ fetch: (input: any, init: any) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }), rateLimitStrategy: { onRateLimit: async () => { throw new Error("X rate limit reached; try later"); } } });
     await s.setCookies([`auth_token=${env("X_AUTH_TOKEN")}; Domain=.x.com; Path=/; Secure; HttpOnly`, `ct0=${env("X_CT0")}; Domain=.x.com; Path=/; Secure`]);
     scraper = s;
   }
+  return scraper;
+}
+
+export async function searchXProfiles(query: string) {
+  if (!xProfileSearchReady()) throw new Error("X login is not configured");
+  const client = await cookieScraper();
+  const profiles = new Map<string, { username: string; name: string }>();
+  for await (const profile of client.searchProfiles(query, 15)) {
+    const username = String(profile.username || "").toLowerCase();
+    if (profile.isPrivate || !/^[a-z0-9_]{1,15}$/.test(username) || profiles.has(username)) continue;
+    profiles.set(username, { username, name: String(profile.name || "").replace(/\s+/g, " ").trim().slice(0, 48) });
+    if (profiles.size === 7) break;
+  }
+  return [...profiles.values()];
+}
+
+// Reads with a spare account's login cookies (unofficial; X may lock that account).
+async function fetchXCookie(username: string) {
+  const client = await cookieScraper();
   const out: any[] = [];
   try {
-    for await (const t of scraper.getTweets(username, 10)) {
+    for await (const t of client.getTweets(username, 10)) {
       if (!t.isRetweet && !t.isReply) out.push(t);
       if (out.length >= 10) break;
     }
@@ -106,7 +125,7 @@ export async function fetchX(username: string, force = false) {
     if (Array.isArray(state.items)) return state.items;
     throw new Error("X backup is cooling down; try again later");
   }
-  if (env("X_AUTH_TOKEN") && env("X_CT0")) {
+  if (xProfileSearchReady()) {
     try {
       const items = await fetchXCookie(username);
       await col.updateOne({ username: username.toLowerCase() }, { $set: { items, last_at: new Date().toISOString() } }, { upsert: true });
@@ -160,7 +179,7 @@ export async function fetchSourceItems(src: any): Promise<{ items: any[]; via: s
 const pendingReads = new Map<string, Promise<any>>();
 export async function recentTweets(input: string, count = 7) {
   const username = normalizeSource("x", input).toLowerCase();
-  const limit = Math.min(7, Math.max(5, Math.trunc(count) || 7));
+  const limit = Math.min(7, Math.max(1, Math.trunc(count) || 7));
   let job = pendingReads.get(username);
   if (!job) {
     job = readRecent(username).finally(() => pendingReads.delete(username));
@@ -196,5 +215,5 @@ async function readRecent(username: string) {
 }
 
 export function xAccessStatus() {
-  return { cookies_configured: !!(env("X_AUTH_TOKEN") && env("X_CT0")), official_configured: hasOfficialToken(), rss_enabled: true };
+  return { cookies_configured: xProfileSearchReady(), official_configured: hasOfficialToken(), rss_enabled: true };
 }

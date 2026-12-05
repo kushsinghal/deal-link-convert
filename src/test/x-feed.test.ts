@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { backupUrls, mapScraped, mapTweets, nitterUser, xUsername } from "../server/x-feed.server";
+import { describe, expect, it, vi } from "vitest";
+import { backupUrls, mapScraped, mapTweets, nitterUser, searchXProfiles, xUsername } from "../server/x-feed.server";
+
+vi.mock("@the-convocation/twitter-scraper", () => ({ Scraper: class {
+  async setCookies() {}
+  async *searchProfiles() {
+    yield { username: "protected", isPrivate: true };
+    yield { username: "Deals", name: "Deals public" };
+    yield { username: "deals", name: "Duplicate" };
+    for (let index = 1; index <= 8; index++) yield { username: `deals${index}` };
+  }
+} }));
 
 describe("feed backups", () => {
   it("builds 5 nitter mirror backups after custom feeds", () => {
@@ -26,4 +36,16 @@ describe("feed backups", () => {
     expect(item).toMatchObject({ ext_id: "9", links: ["https://www.flipkart.com/x/p/itm9"], image: "https://pbs.twimg.com/b.jpg", posted_at: "2026-06-01T00:00:00.000Z" });
     expect(item!.text).toBe("Loot ₹199\nhttps://www.flipkart.com/x/p/itm9");
   });
+});
+
+it("returns the first seven distinct public X profiles in search order", async () => {
+  vi.stubEnv("X_AUTH_TOKEN", "test-session");
+  vi.stubEnv("X_CT0", "test-csrf");
+  try {
+    const profiles = await searchXProfiles("deals");
+    expect(profiles[0]).toEqual({ username: "deals", name: "Deals public" });
+    expect(profiles.map(profile => profile.username)).toEqual(["deals", "deals1", "deals2", "deals3", "deals4", "deals5", "deals6"]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

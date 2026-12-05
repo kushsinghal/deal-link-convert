@@ -9,7 +9,9 @@ import { BOT_COMMANDS, BOT_HELP } from "../lib/bot-commands";
 const tokenSchema = z.string().regex(/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/, "Enter the bot token from BotFather");
 const entity = z.object({ type: z.string().max(40), offset: z.number().int().min(0), length: z.number().int().min(0), url: z.string().url().max(4096).optional() }).passthrough();
 const messageSchema = z.object({ message_id: z.number().int(), chat: z.object({ id: z.number().int(), type: z.enum(["private", "group", "supergroup", "channel"]) }).passthrough(), from: z.object({ is_bot: z.boolean().optional() }).passthrough().optional(), text: z.string().max(4096).optional(), caption: z.string().max(1024).optional(), entities: z.array(entity).max(100).optional(), caption_entities: z.array(entity).max(100).optional() }).passthrough();
-const updateSchema = z.object({ update_id: z.number().int().min(0), message: messageSchema.optional(), channel_post: messageSchema.optional() }).passthrough();
+const callbackSchema = z.object({ id: z.string(), data: z.string().max(64).optional(), message: messageSchema.optional() });
+const updateSchema = z.object({ update_id: z.number().int().min(0), message: messageSchema.optional(), channel_post: messageSchema.optional(), callback_query: callbackSchema.optional() }).passthrough();
+const converterUpdates = ["message", "channel_post", "callback_query"];
 
 function sign(value: string) {
   const key = process.env["SESSION_SECRET"];
@@ -121,12 +123,20 @@ export async function checkConverterHealth() {
   const expected = `${settings.telegram_converter_url}/api/public/telegram/converter`;
   let info: any;
   try { info = await telegramCall(token, "getWebhookInfo", {}); } catch (e) { return { checked: true, error: (e as Error).message }; }
-  if (info.url === expected) return { checked: true, ok: true };
+  if (info.url === expected) {
+    if (info.allowed_updates?.length && !info.allowed_updates.includes("callback_query")) {
+      try {
+        const allowed_updates = [...new Set([...info.allowed_updates, ...converterUpdates])];
+        await telegramCall(token, "setWebhook", { url: expected, secret_token: webhookSecret(token), allowed_updates, drop_pending_updates: false });
+      } catch (e) { return { checked: true, error: (e as Error).message }; }
+    }
+    return { checked: true, ok: true };
+  }
   // Another copy of the site owns the bot; take it back only if that copy is failing (e.g. a sleeping preview).
   const failing = info.last_error_date && Date.now() / 1000 - info.last_error_date < 900 && /404|5\d\d|timeout|timed out|connection|resolve/i.test(info.last_error_message || "");
   if (info.url && !failing) return { checked: true, ok: true, other_url: info.url };
   try {
-    await telegramCall(token, "setWebhook", { url: expected, secret_token: webhookSecret(token), allowed_updates: ["message", "channel_post"], drop_pending_updates: false });
+    await telegramCall(token, "setWebhook", { url: expected, secret_token: webhookSecret(token), allowed_updates: converterUpdates, drop_pending_updates: false });
     await notifyOwner("🔄 The converter bot connection was lost and has been restored automatically. You can keep sending links.", "converter-restored");
     return { checked: true, restored: true };
   } catch (e) {
@@ -153,7 +163,7 @@ export async function connectConverter(origin: string) {
   const url = new URL(origin);
   if (url.protocol !== "https:") throw new Error("Use your HTTPS Render address to connect Telegram");
   const bot = await telegramCall(token, "getMe", {});
-  await telegramCall(token, "setWebhook", { url: `${url.origin}/api/public/telegram/converter`, secret_token: webhookSecret(token), allowed_updates: ["message", "channel_post"], drop_pending_updates: false });
+  await telegramCall(token, "setWebhook", { url: `${url.origin}/api/public/telegram/converter`, secret_token: webhookSecret(token), allowed_updates: converterUpdates, drop_pending_updates: false });
   const db = await mongo();
   await db.collection("settings").updateOne({ id: "main" }, { $set: { telegram_converter_username: bot.username, telegram_converter_url: url.origin, telegram_converter_connected: true } });
   settingsCache = null;
@@ -302,9 +312,11 @@ export async function receiveConverter(request: Request, body: unknown) {
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) return Response.json({ detail: "Invalid Telegram update" }, { status: 400 });
   const update = parsed.data;
-  const msg = update.message || update.channel_post;
+  const callback = update.callback_query;
+  const msg = callback ? callback.message : update.message || update.channel_post;
+  if (callback && (!msg || msg.chat.type === "channel")) return Response.json({ method: "answerCallbackQuery", callback_query_id: callback.id });
   // Anonymous group admins and "post as channel" arrive under a Telegram service bot name; they are real people.
-  if (!msg || (msg.from?.is_bot && !(msg as any).sender_chat)) return Response.json({ ok: true });
+  if (!msg || (!callback && msg.from?.is_bot && !(msg as any).sender_chat)) return Response.json({ ok: true });
   const receivedAt = Date.now();
   const text = msg.text ?? msg.caption ?? "";
   const bot = token.split(":")[0];
@@ -313,10 +325,15 @@ export async function receiveConverter(request: Request, body: unknown) {
   const chatKey = `${bot}:${msg.chat.id}`;
   const connected = connectedLocal.has(chatKey) || !!await chats.findOne({ _id: chatKey as any }, { projection: { _id: 1 } });
   if (connected) connectedLocal.add(chatKey);
-  if (/^\/(?:menu|help|start)(?:@\w+)?$/i.test(text.trim()) && msg.chat.type !== "channel") return Response.json({ method: "sendMessage", chat_id: msg.chat.id, text: BOT_HELP });
-  if (/^\/tweets(?:@\w+)?(?:\s|$)/i.test(text.trim()) && msg.chat.type !== "channel") {
-    const { startTweetCommand } = await import("./tweet-command.server");
-    const job = await startTweetCommand(settings, msg, update.update_id, connected, (text) => telegramCall(token, "sendMessage", { chat_id: msg.chat.id, text, link_preview_options: { is_disabled: true } }));
+  if (!callback && /^\/(?:menu|help|start)(?:@\w+)?$/i.test(text.trim()) && msg.chat.type !== "channel") return Response.json({ method: "sendMessage", chat_id: msg.chat.id, text: BOT_HELP });
+  if (msg.chat.type !== "channel" && (callback || /^\/(?:tweets|xsearch)(?:@\w+)?(?:\s|$)/i.test(text.trim()))) {
+    const { startTweetCommand, tweetButtonCommand } = await import("./tweet-command.server");
+    const button = callback ? tweetButtonCommand(callback.data || "") : undefined;
+    if (callback) {
+      if (!button) return Response.json({ method: "answerCallbackQuery", callback_query_id: callback.id });
+      void telegramCall(token, "answerCallbackQuery", { callback_query_id: callback.id }, 1).catch(() => {});
+    }
+    const job = await startTweetCommand(settings, msg, update.update_id, connected, (text, reply_markup) => telegramCall(token, "sendMessage", { chat_id: msg.chat.id, text, reply_markup, link_preview_options: { is_disabled: true } }), button || undefined);
     lastBackground = job.task.catch(() => {});
     return Response.json(job.response);
   }

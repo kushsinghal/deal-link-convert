@@ -835,7 +835,7 @@ export async function writeSettings(body: any) {
   }
   if ("amazon_route" in upd && !["default", "extrape", "earnkaro", "amazon", "original"].includes(upd.amazon_route)) throw new HttpError(400, "Choose a valid Amazon route");
   for (const key of ["bot_tweets_enabled", "bot_tweets_public"]) if (key in upd && typeof upd[key] !== "boolean") throw new HttpError(400, `${key} must be true or false`);
-  if ("bot_tweets_count" in upd && ![5, 6, 7].includes(upd.bot_tweets_count)) throw new HttpError(400, "Choose 5, 6 or 7 tweets");
+  if ("bot_tweets_count" in upd && ![1, 2, 3, 4, 5, 6, 7].includes(upd.bot_tweets_count)) throw new HttpError(400, "Choose 1 to 7 posts");
   for (const k of ["telegram_converter_username", "telegram_converter_url", "telegram_converter_connected", "store_support"]) delete upd[k];
   if ("affiliate_chains" in upd) {
     const chains = upd.affiliate_chains;

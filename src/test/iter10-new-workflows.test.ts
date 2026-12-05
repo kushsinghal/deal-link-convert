@@ -48,7 +48,7 @@ beforeEach(async () => {
 afterAll(async () => {
   // Every cleanup is bounded to records owned by this suite in its random isolated database.
   for (const [col, ids] of tracked) await db.collection(col).deleteMany({ _id: { $in: [...ids] } });
-  for (const col of ["request_limits", "telegram_tweet_jobs", "converter_alerts", "telegram_login_pending", "x_display_cache", "x_users", "deal_votes"]) {
+  for (const col of ["request_limits", "telegram_tweet_jobs", "telegram_tweet_history", "converter_alerts", "telegram_login_pending", "x_display_cache", "x_users", "deal_votes"]) {
     const ids = (await db.collection(col).find({}, { projection: { _id: 1 } }).toArray()).map((r: any) => r._id);
     if (ids.length) await db.collection(col).deleteMany({ _id: { $in: ids } });
   }
@@ -128,7 +128,7 @@ it("tweet switches and invalid counts reject without fetching", async () => {
   const msg={chat:{id:201},text:"/tweets @testpublic 7"}; const send=vi.fn();
   expect((await startTweetCommand({bot_tweets_enabled:false},msg,201,false,send)).response).toMatchObject({text:expect.stringContaining("disabled")});
   expect((await startTweetCommand({bot_tweets_enabled:true,bot_tweets_public:false},msg,202,false,send)).response).toMatchObject({text:expect.stringContaining("connected chats only")});
-  for (const text of ["/tweets @bad! 7","/tweets @test 8","/tweets @test 4"]) expect((await startTweetCommand({bot_tweets_enabled:true}, {...msg,text},203,false,send)).response).toMatchObject({text:expect.stringContaining("choose 5, 6 or 7")});
+  for (const text of ["/tweets @bad! 7","/tweets @test 8","/tweets @test 0"]) expect((await startTweetCommand({bot_tweets_enabled:true}, {...msg,text},203,false,send)).response).toMatchObject({text:expect.stringContaining("choose 1 to 7")});
   expect(send).not.toHaveBeenCalled();
 });
 it("tweets chat limit3/min, partial count and bounded timestamped chunks", async () => {
